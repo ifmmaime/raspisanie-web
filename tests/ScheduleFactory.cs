@@ -1,3 +1,8 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Raspisanie.Api.Auth;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Npgsql;
@@ -11,6 +16,10 @@ public sealed class ScheduleFactory : WebApplicationFactory<Program>
         ?? throw new InvalidOperationException("Задайте SCHEDULE_TEST_DB для интеграционных тестов.");
     private readonly string schema = "test_" + Guid.NewGuid().ToString("N");
     public string ConnectionString => new NpgsqlConnectionStringBuilder(server) { SearchPath = schema }.ToString();
+
+    private readonly string studentPassword = Guid.NewGuid().ToString("N");
+    private readonly string editorPassword = Guid.NewGuid().ToString("N");
+    private readonly string jwtKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
     public ScheduleFactory()
     {
@@ -26,10 +35,32 @@ public sealed class ScheduleFactory : WebApplicationFactory<Program>
             using var command = new NpgsqlCommand(sql, connection);
             command.ExecuteNonQuery();
         }
+        AccountSetup.Apply(ConnectionString, studentPassword, editorPassword, "editor");
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>
-        builder.UseSetting("ConnectionStrings:Schedule", ConnectionString);
+        builder.UseSetting("ConnectionStrings:Schedule", ConnectionString).UseSetting("Auth:Key", jwtKey);
+
+    public string ExpiredToken()
+    {
+        var key = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(Convert.FromBase64String(jwtKey));
+        var token = new System.IdentityModel.Tokens.Jwt.JwtSecurityToken(JwtSettings.Issuer, JwtSettings.Audience,
+            [new System.Security.Claims.Claim("sub", "1"), new System.Security.Claims.Claim("role", "student")],
+            notBefore: DateTime.UtcNow.AddMinutes(-30), expires: DateTime.UtcNow.AddMinutes(-10),
+            signingCredentials: new Microsoft.IdentityModel.Tokens.SigningCredentials(key, Microsoft.IdentityModel.Tokens.SecurityAlgorithms.HmacSha256));
+        return new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().WriteToken(token);
+    }
+
+    public async Task<HttpClient> Login(string login)
+    {
+        var client = CreateClient();
+        var password = login == "editor" ? editorPassword : studentPassword;
+        using var response = await client.PostAsJsonAsync("/api/auth/login", new { login, password });
+        response.EnsureSuccessStatusCode();
+        var session = await response.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.GetProperty("token").GetString());
+        return client;
+    }
 
     protected override void Dispose(bool disposing)
     {

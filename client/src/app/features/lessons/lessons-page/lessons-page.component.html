@@ -1,6 +1,6 @@
 <div class="page-heading">
   <div><h1>Занятия</h1><p class="muted">Расписание и отметки посещения</p></div>
-  <a class="button primary" routerLink="/lessons/new">Добавить занятие</a>
+  @if (auth.editor()) { <a class="button primary" routerLink="/lessons/new">Добавить занятие</a> }
 </div>
 <form class="toolbar" (ngSubmit)="load()">
   <label>Дата<input type="date" name="date" [(ngModel)]="query.date"></label>
@@ -15,7 +15,7 @@
 @if (loading()) { <p role="status" class="muted">Загрузка занятий…</p> }
 <div class="table-wrap" [attr.aria-busy]="loading()">
   <table>
-    <thead><tr><th>Дата</th><th>Время</th><th>Предмет</th><th>Преподаватель</th><th>Аудитория</th><th>Посещение</th><th><span class="muted">Действия</span></th></tr></thead>
+    <thead><tr><th>Дата</th><th>Время</th><th>Предмет</th><th>Преподаватель</th><th>Аудитория</th><th>Посещение</th>@if (auth.editor()) { <th>Действия</th> }</tr></thead>
     <tbody>
       @for (lesson of result().items; track lesson) {
         <tr>
@@ -25,6 +25,7 @@
           <td><select [class]="status(lesson)" [attr.aria-label]="'Посещение: ' + lesson.subject" [ngModel]="status(lesson)" (ngModelChange)="mark(lesson, $event)" [disabled]="pendingId() !== null">
             <option value="unmarked">Не отмечено</option><option value="present">Был</option><option value="absent">Не был</option>
           </select></td>
+          @if (auth.editor()) {
           <td class="actions">
             @if (deleteId() === lesson.id) {
               <span>Удалить?</span><button class="link" [disabled]="pendingId() !== null" (click)="remove(lesson.id)">Да</button><button class="link" (click)="deleteId.set(null)">Отмена</button>
@@ -32,9 +33,10 @@
               <a [routerLink]="['/lessons', lesson.id, 'edit']">Изменить</a><button class="link" (click)="deleteId.set(lesson.id)">Удалить</button>
             }
           </td>
+          }
         </tr>
       } @empty {
-        @if (!loading()) { <tr><td colspan="7" class="empty">Занятий не найдено. Измените фильтры, добавьте занятие или импортируйте расписание.</td></tr> }
+        @if (!loading()) { <tr><td [attr.colspan]="auth.editor() ? 7 : 6" class="empty">Занятий не найдено. Попробуйте изменить фильтры.</td></tr> }
       }
     </tbody>
   </table>
