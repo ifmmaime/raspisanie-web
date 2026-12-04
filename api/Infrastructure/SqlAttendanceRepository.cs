@@ -1,10 +1,11 @@
+using Raspisanie.Api.Auth;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Raspisanie.Api.Domain;
 
 namespace Raspisanie.Api.Infrastructure;
 
-public sealed class SqlAttendanceRepository(ScheduleDbContext db) : IAttendanceRepository
+public sealed class SqlAttendanceRepository(ScheduleDbContext db, CurrentUser user) : IAttendanceRepository
 {
     public bool Mark(int lessonId, bool? isPresent)
     {
@@ -18,11 +19,12 @@ public sealed class SqlAttendanceRepository(ScheduleDbContext db) : IAttendanceR
 
         var sql = isPresent.HasValue
             ? """
-              INSERT INTO attendance(lesson_id, is_present) VALUES (@id, @present)
-              ON CONFLICT (lesson_id) DO UPDATE SET is_present = EXCLUDED.is_present
+              INSERT INTO attendance(user_id, lesson_id, is_present) VALUES (@user, @id, @present)
+              ON CONFLICT (user_id, lesson_id) DO UPDATE SET is_present = EXCLUDED.is_present
               """
-            : "DELETE FROM attendance WHERE lesson_id = @id";
+            : "DELETE FROM attendance WHERE user_id = @user AND lesson_id = @id";
         using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue("user", user.Id);
         command.Parameters.AddWithValue("id", lessonId);
         if (isPresent.HasValue) command.Parameters.AddWithValue("present", isPresent.Value);
         command.ExecuteNonQuery();

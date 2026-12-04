@@ -1,12 +1,15 @@
 <header>
   <div class="header-content">
     <a class="brand" routerLink="/lessons">Расписание</a>
+    @if (auth.session(); as session) {
     <nav aria-label="Разделы">
       <a routerLink="/lessons" routerLinkActive="active">Занятия</a>
       <a routerLink="/statistics" routerLinkActive="active">Статистика</a>
-      <a routerLink="/import" routerLinkActive="active">Импорт</a>
+      @if (auth.editor()) { <a routerLink="/import" routerLinkActive="active">Импорт</a> }
     </nav>
-    <span class="muted">Учёт посещаемости</span>
+    <span>{{ session.role === 'editor' ? 'Редактор' : 'Студент' }} · {{ session.login }}</span>
+    <button type="button" (click)="logout()">Выйти</button>
+    }
   </div>
 </header>
 <main><router-outlet /></main>

@@ -1,3 +1,4 @@
+import { AuthService } from '../../../core/auth.service';
 import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -12,6 +13,7 @@ import { attendanceValue, errorMessage, Lesson, LessonQuery, Page } from '../../
   styleUrl: './lessons-page.component.css'
 })
 export class LessonsPageComponent {
+  readonly auth = inject(AuthService);
   private readonly service = inject(LessonsService);
   private request = 0;
   readonly result = signal<Page<Lesson>>({ items: [], total: 0, page: 1, pageSize: 10 });
