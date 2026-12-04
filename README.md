@@ -180,3 +180,34 @@ Bearer к запросам своего API. Обновление вкладки
 выхода войдите редактором: у него собственный журнал, доступны изменения и импорт.
 Интеграционный тест OnlyEditorCanImport отправляет один файл без входа, студентом
 и редактором и сверяет 401, 403 и 200.
+
+## Лаба 6 — GitHub Actions
+
+[Быстрые тесты](.github/workflows/unit.yml) запускаются при push в любую ветку.
+[Проверка PR](.github/workflows/check.yml) работает для любой базовой ветки,
+включая учебную lab5-auth. В Checks у PR появляются четыре результата.
+
+| Проверка | Что действительно выполняется |
+| --- | --- |
+| .NET · домен и разбор HTML | Правила времени, значения занятия, разбор HTML. PostgreSQL для них не нужна. |
+| Angular · сессия и права | Node test runner вызывает Angular AuthService, interceptor и guards. Проверяются область Bearer, выход, роли, 401 и 403. |
+| Angular · production | Установка по pnpm-lock.yaml, production-сборка приложения. |
+| API · PostgreSQL и права | PostgreSQL 16, создание базы и схемы, загрузка примера, миграция и запуск интеграционных HTTP-тестов EF/SQL, прав и персональной статистики. |
+
+Для повторения локально:
+
+```sh
+dotnet test Raspisanie.slnx --filter "Category!=PostgreSQL"
+# Задайте SCHEDULE_TEST_DB для следующего запуска
+dotnet test Raspisanie.slnx --filter "Category=PostgreSQL"
+cd client
+pnpm install --frozen-lockfile
+pnpm test
+pnpm build --configuration production
+```
+
+На GitHub откройте PR → Checks → нужный job и раскройте шаг с тестами. Для
+проверки реакции на ошибку можно на временной ветке заменить ожидаемое значение
+Bearer в первом клиентском тесте и запустить `pnpm test`: падает конкретный
+сценарий. Верните ожидаемое значение и повторите тест. Публичный хостинг
+для сдачи этой версии не требуется.

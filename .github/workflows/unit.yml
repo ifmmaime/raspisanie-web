@@ -1,0 +1,37 @@
+name: Быстрые тесты
+on:
+  push:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  api-unit:
+    name: .NET · домен и разбор HTML
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test Raspisanie.slnx --configuration Release --filter "Category!=PostgreSQL" --logger "console;verbosity=normal"
+
+  client-unit:
+    name: Angular · сессия и права
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
