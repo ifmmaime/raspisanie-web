@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Raspisanie.Api.Application;
@@ -10,7 +11,11 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
     options.InvalidModelStateResponseFactory = context => new BadRequestObjectResult(
         new ValidationProblemDetails(context.ModelState) { Title = "Проверьте заполнение полей." });
 });
-builder.Services.AddSingleton<ILessonRepository, InMemoryLessonRepository>();
+builder.Services.AddDbContext<ScheduleDbContext>((services, options) =>
+    options.UseNpgsql(services.GetRequiredService<IConfiguration>().GetConnectionString("Schedule")
+        ?? throw new InvalidOperationException("Задайте ConnectionStrings__Schedule.")));
+builder.Services.AddScoped<ILessonRepository, EfLessonRepository>();
+builder.Services.AddScoped<IAttendanceRepository, SqlAttendanceRepository>();
 builder.Services.AddScoped<LessonService>();
 builder.Services.AddSingleton<ScheduleParser>();
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 2_000_000);

@@ -2,14 +2,16 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Raspisanie.Api.Domain;
 using Raspisanie.Api.Application;
 
 namespace Raspisanie.Tests;
 
+[Trait("Category", "PostgreSQL")]
 public sealed class ApiTests : IDisposable
 {
-    private readonly WebApplicationFactory<Program> factory = new();
+    private readonly ScheduleFactory factory = new();
     private readonly HttpClient client;
 
     public ApiTests() => client = factory.CreateClient();
@@ -95,6 +97,49 @@ public sealed class ApiTests : IDisposable
         Assert.Equal(5, stats.Total);
         Assert.Equal(50, stats.Percentage);
         Assert.Equal(3, stats.Unmarked);
+    }
+
+    [Fact]
+    public void UnmarkedLessonsDoNotReducePercentage()
+    {
+        using var scope = factory.Services.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ILessonRepository>();
+        var service = scope.ServiceProvider.GetRequiredService<LessonService>();
+        var stats = service.Statistics();
+        Assert.Equal(50, stats.Percentage);
+        Assert.Equal(2, stats.Unmarked);
+        foreach (var lesson in repository.GetAll()) service.Mark(lesson.Id, null);
+        Assert.Equal(0, service.Statistics().Percentage);
+    }
+
+    [Fact]
+    public void EmptyStatisticsDoNotDivideByZero()
+    {
+        using var scope = factory.Services.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ILessonRepository>();
+        var service = scope.ServiceProvider.GetRequiredService<LessonService>();
+        foreach (var lesson in repository.GetAll()) service.Delete(lesson.Id);
+        Assert.Equal(0, service.Statistics().Percentage);
+        Assert.Empty(service.Statistics().Subjects);
+    }
+
+    [Fact]
+    public void LargePageDoesNotOverflow()
+    {
+        using var scope = factory.Services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<LessonService>();
+        Assert.Empty(service.List(null, null, null, int.MaxValue, 100).Items);
+    }
+
+    [Fact]
+    public void InvalidImportDoesNotAddAnyLessons()
+    {
+        using var scope = factory.Services.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ILessonRepository>();
+        var service = scope.ServiceProvider.GetRequiredService<LessonService>();
+        var before = repository.GetAll().Count;
+        Assert.Throws<ArgumentException>(() => service.Import(LessonTests.Html("Верный предмет") + LessonTests.Html("")));
+        Assert.Equal(before, repository.GetAll().Count);
     }
 
     public void Dispose()
