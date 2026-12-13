@@ -56,6 +56,27 @@ public sealed class ApiTests : IDisposable
     }
 
     [Fact]
+    public async Task InvalidDatabaseTextReturnsBadRequest()
+    {
+        var response = await client.PostAsJsonAsync("/api/lessons", Details("Физика\0"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var search = await client.GetAsync("/api/lessons?search=%00");
+        Assert.Equal(HttpStatusCode.BadRequest, search.StatusCode);
+    }
+
+    [Fact]
+    public async Task SearchTreatsWildcardsAsText()
+    {
+        (await client.PostAsJsonAsync("/api/lessons", Details("Практика_100%"))).EnsureSuccessStatusCode();
+        foreach (var term in new[] { "%", "_", "ПРАКТИКА" })
+        {
+            var url = "/api/lessons?search=" + Uri.EscapeDataString(term);
+            var result = await client.GetFromJsonAsync<JsonElement>(url);
+            Assert.Equal(1, result.GetProperty("total").GetInt32());
+        }
+    }
+
+    [Fact]
     public async Task ListAppliesFiltersAndPagination()
     {
         using var first = JsonDocument.Parse(await client.GetStringAsync("/api/lessons?page=1&pageSize=2"));
