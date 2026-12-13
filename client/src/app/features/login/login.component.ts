@@ -26,7 +26,7 @@ export class LoginComponent {
     try {
       await this.auth.login(this.login, this.password);
       this.password = '';
-      await this.router.navigateByUrl('/lessons');
+      await this.router.navigateByUrl('/lessons', { replaceUrl: true });
     } catch (error) {
       this.error.set(error instanceof HttpErrorResponse && error.status === 401
         ? 'Неверный логин или пароль.' : 'Не удалось войти. Проверьте соединение и повторите попытку.');

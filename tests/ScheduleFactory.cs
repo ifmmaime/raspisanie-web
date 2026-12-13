@@ -1,4 +1,7 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net.Http.Headers;
+using System.Security.Claims;
+using Microsoft.IdentityModel.Tokens;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -43,12 +46,13 @@ public sealed class ScheduleFactory : WebApplicationFactory<Program>
 
     public string ExpiredToken()
     {
-        var key = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(Convert.FromBase64String(jwtKey));
-        var token = new System.IdentityModel.Tokens.Jwt.JwtSecurityToken(JwtSettings.Issuer, JwtSettings.Audience,
-            [new System.Security.Claims.Claim("sub", "1"), new System.Security.Claims.Claim("role", "student")],
-            notBefore: DateTime.UtcNow.AddMinutes(-30), expires: DateTime.UtcNow.AddMinutes(-10),
-            signingCredentials: new Microsoft.IdentityModel.Tokens.SigningCredentials(key, Microsoft.IdentityModel.Tokens.SecurityAlgorithms.HmacSha256));
-        return new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().WriteToken(token);
+        var key = new SymmetricSecurityKey(Convert.FromBase64String(jwtKey));
+        var token = new JwtSecurityToken(JwtSettings.Issuer, JwtSettings.Audience,
+            [new Claim("sub", "1"), new Claim("role", "student")],
+            notBefore: DateTime.UtcNow.AddMinutes(-30),
+            expires: DateTime.UtcNow.AddMinutes(-10),
+            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
+        return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
     public async Task<HttpClient> Login(string login)

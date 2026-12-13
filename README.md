@@ -147,7 +147,7 @@ INSERT/UPDATE и DELETE. Оба пути используют одну PostgreSQ
 ## Лаба 5 — вход и личные отметки
 
 1. Подготовьте PostgreSQL по инструкции лабы 4. Для новой базы демоданные можно пропустить.
-2. Задайте `ConnectionStrings__Schedule`, два разных локальных пароля длиной от 12 символов
+2. Задайте `ConnectionStrings__Schedule`, два разных непустых пароля длиной от 12 до 1024 символов
    в `LabAccounts__StudentPassword` и `LabAccounts__EditorPassword`, а также
    `LabAccounts__Owner` (логин владельца отметок из четвёртой лабы: student или editor).
 3. Запустите `dotnet run --project api -- --init-accounts`. Команда применяет

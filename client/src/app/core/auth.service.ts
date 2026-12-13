@@ -29,8 +29,10 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const router = inject(Router);
   const token = auth.session()?.token;
   if (!token || !request.url.startsWith('/api/') || request.url === '/api/auth/login') return next(request);
-  return next(request.clone({ setHeaders: { Authorization: 'Bearer ' + token } })).pipe(
+  const authorized = request.clone({ setHeaders: { Authorization: 'Bearer ' + token } });
+  return next(authorized).pipe(
     catchError((error: HttpErrorResponse) => {
+      // Запоздалый ответ от старой сессии не должен прервать новый вход.
       if (error.status === 401 && auth.session()?.token === token) {
         auth.logout();
         void router.navigate(['/login'], { queryParams: { expired: 1 } });

@@ -13,6 +13,6 @@ export class AppComponent {
   private readonly router = inject(Router);
   logout(): void {
     this.auth.logout();
-    void this.router.navigateByUrl('/login');
+    void this.router.navigateByUrl('/login', { replaceUrl: true });
   }
 }
