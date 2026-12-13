@@ -27,6 +27,8 @@ public sealed record LessonDetails
     {
         if (string.IsNullOrWhiteSpace(value) || value.Length > maximum)
             throw new ArgumentException($"{field}: от 1 до {maximum} символов.");
+        if (value.Contains('\0'))
+            throw new ArgumentException($"{field}: недопустимый символ.");
         return value.Trim();
     }
 }

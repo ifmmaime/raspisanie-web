@@ -15,6 +15,7 @@ public sealed class EfLessonRepository(ScheduleDbContext db, CurrentUser user) :
             Details.EndTime, Details.Subject, Details.Teacher, Details.Room), Mark);
     }
 
+    // Фильтруем отметки до LEFT JOIN, чтобы видеть и занятия, отмеченные только другими людьми.
     private IQueryable<Entry> Entries =>
         from lesson in db.Details
         join mark in db.Attendance.Where(m => m.UserId == user.Id) on lesson.Id equals mark.LessonId into marks
@@ -29,8 +30,8 @@ public sealed class EfLessonRepository(ScheduleDbContext db, CurrentUser user) :
         if (date.HasValue) query = query.Where(e => e.Details.Date == date);
         if (!string.IsNullOrEmpty(search))
         {
-            var escaped = search.ToLowerInvariant().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
-            query = query.Where(e => EF.Functions.Like(e.Details.SearchSubject, $"%{escaped}%", "\\"));
+            var term = search.ToLowerInvariant();
+            query = query.Where(entry => entry.Details.SearchSubject.Contains(term));
         }
         query = attendance switch
         {
@@ -40,10 +41,17 @@ public sealed class EfLessonRepository(ScheduleDbContext db, CurrentUser user) :
             _ => query
         };
         total = query.Count();
+        // Сначала считаем смещение в long: номер страницы может быть близок к int.MaxValue.
         var offset = (long)(page - 1) * pageSize;
         if (offset >= total) return [];
-        return query.OrderBy(e => e.Details.Date).ThenBy(e => e.Details.StartTime).ThenBy(e => e.Details.Id)
-            .Skip((int)offset).Take(pageSize).AsEnumerable().Select(e => e.ToLesson()).ToArray();
+        return query.OrderBy(entry => entry.Details.Date)
+            .ThenBy(entry => entry.Details.StartTime)
+            .ThenBy(entry => entry.Details.Id)
+            .Skip((int)offset)
+            .Take(pageSize)
+            .AsEnumerable()
+            .Select(entry => entry.ToLesson())
+            .ToArray();
     }
 
     public Lesson? Find(int id) => Entries.SingleOrDefault(e => e.Details.Id == id)?.ToLesson();
@@ -70,8 +78,15 @@ public sealed class EfLessonRepository(ScheduleDbContext db, CurrentUser user) :
         var row = db.Lessons.Find(id);
         if (row is null) return false;
         SetDetails(row, details);
-        try { db.SaveChanges(); }
-        catch (DbUpdateConcurrencyException) { return false; }
+        try
+        {
+            db.SaveChanges();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Другой запрос уже удалил занятие. Транзакция откатит новые записи справочников.
+            return false;
+        }
         transaction.Commit();
         return true;
     }
@@ -83,10 +98,24 @@ public sealed class EfLessonRepository(ScheduleDbContext db, CurrentUser user) :
         row.Date = details.Date;
         row.StartTime = details.StartTime;
         row.EndTime = details.EndTime;
-        row.SubjectId = LookupId($"INSERT INTO subjects(name) VALUES ({details.Subject}) ON CONFLICT(name) DO UPDATE SET name=EXCLUDED.name RETURNING id");
-        row.TeacherId = LookupId($"INSERT INTO teachers(name) VALUES ({details.Teacher}) ON CONFLICT(name) DO UPDATE SET name=EXCLUDED.name RETURNING id");
-        row.RoomId = LookupId($"INSERT INTO rooms(name) VALUES ({details.Room}) ON CONFLICT(name) DO UPDATE SET name=EXCLUDED.name RETURNING id");
+        row.SubjectId = LookupId($"""
+            INSERT INTO subjects(name) VALUES ({details.Subject})
+            ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+            RETURNING id
+            """);
+        row.TeacherId = LookupId($"""
+            INSERT INTO teachers(name) VALUES ({details.Teacher})
+            ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+            RETURNING id
+            """);
+        row.RoomId = LookupId($"""
+            INSERT INTO rooms(name) VALUES ({details.Room})
+            ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+            RETURNING id
+            """);
     }
 
-    private int LookupId(FormattableString command) => db.Database.SqlQuery<int>(command).AsEnumerable().Single();
+    // RETURNING даёт ID и при вставке, и при совпадении имени. EF передаёт значения параметрами.
+    private int LookupId(FormattableString command) =>
+        db.Database.SqlQuery<int>(command).AsEnumerable().Single();
 }

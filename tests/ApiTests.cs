@@ -1,8 +1,10 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Raspisanie.Api.Application;
+using Raspisanie.Api.Auth;
 
 namespace Raspisanie.Tests;
 
@@ -51,6 +53,27 @@ public sealed class ApiTests : IAsyncLifetime
     public async Task InvalidQueryReturnsBadRequest(string query)
     {
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"/api/lessons?{query}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task InvalidDatabaseTextReturnsBadRequest()
+    {
+        var response = await client.PostAsJsonAsync("/api/lessons", Details("Физика\0"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var search = await client.GetAsync("/api/lessons?search=%00");
+        Assert.Equal(HttpStatusCode.BadRequest, search.StatusCode);
+    }
+
+    [Fact]
+    public async Task SearchTreatsWildcardsAsText()
+    {
+        (await client.PostAsJsonAsync("/api/lessons", Details("Практика_100%"))).EnsureSuccessStatusCode();
+        foreach (var term in new[] { "%", "_", "ПРАКТИКА" })
+        {
+            var url = "/api/lessons?search=" + Uri.EscapeDataString(term);
+            var result = await client.GetFromJsonAsync<JsonElement>(url);
+            Assert.Equal(1, result.GetProperty("total").GetInt32());
+        }
     }
 
     [Fact]
@@ -127,13 +150,36 @@ public sealed class ApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LoginRejectsInvalidText()
+    {
+        using var guest = factory.CreateClient();
+        var body = new { login = "student\0", password = "invalid" };
+        var response = await guest.PostAsJsonAsync("/api/auth/login", body);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public void SetupRejectsPasswordsThatCannotBeEntered()
+    {
+        var valid = Guid.NewGuid().ToString("N");
+        foreach (var invalid in new[] { new string(' ', 12), new string('a', 1025) })
+        {
+            Assert.Throws<ArgumentException>(() =>
+                AccountSetup.Apply(factory.ConnectionString, invalid, valid, "editor"));
+        }
+    }
+
+    [Fact]
     public async Task OnlyEditorCanImport()
     {
         var body = new { html = LessonTests.Html("Математика") };
         using var guest = factory.CreateClient();
         using var student = await factory.Login("student");
         Assert.Equal(HttpStatusCode.Unauthorized, (await guest.GetAsync("/api/lessons")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await guest.PostAsJsonAsync("/api/auth/login", new { login = "editor", password = "wrong" })).StatusCode);
+        var wrongPassword = new { login = "editor", password = "wrong" };
+        var login = await guest.PostAsJsonAsync("/api/auth/login", wrongPassword);
+        Assert.Equal(HttpStatusCode.Unauthorized, login.StatusCode);
+
         Assert.Equal(HttpStatusCode.Unauthorized, (await guest.PostAsJsonAsync("/api/lessons/import", body)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await student.PostAsJsonAsync("/api/lessons/import", body)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await student.PostAsJsonAsync("/api/lessons", Details())).StatusCode);
@@ -147,11 +193,17 @@ public sealed class ApiTests : IAsyncLifetime
     public async Task MigratedAndNewMarksStayWithTheirOwner()
     {
         using var student = await factory.Login("student");
-        Assert.Null((await student.GetFromJsonAsync<LessonDto>("/api/lessons/1"))!.IsAttended);
-        Assert.True((await client.GetFromJsonAsync<LessonDto>("/api/lessons/1"))!.IsAttended);
-        (await student.PatchAsJsonAsync("/api/lessons/1/attendance", new { isAttended = false })).EnsureSuccessStatusCode();
-        Assert.False((await student.GetFromJsonAsync<LessonDto>("/api/lessons/1"))!.IsAttended);
-        Assert.True((await client.GetFromJsonAsync<LessonDto>("/api/lessons/1"))!.IsAttended);
+        const string lesson = "/api/lessons/1";
+        var before = await student.GetFromJsonAsync<LessonDto>(lesson);
+        Assert.Null(before!.IsAttended);
+
+        var mark = await student.PatchAsJsonAsync(lesson + "/attendance", new { isAttended = false });
+        mark.EnsureSuccessStatusCode();
+        var studentLesson = await student.GetFromJsonAsync<LessonDto>(lesson);
+        var editorLesson = await client.GetFromJsonAsync<LessonDto>(lesson);
+        Assert.False(studentLesson!.IsAttended);
+        Assert.True(editorLesson!.IsAttended);
+
         var filtered = await student.GetFromJsonAsync<JsonElement>("/api/lessons?attendance=absent");
         Assert.Equal(1, filtered.GetProperty("total").GetInt32());
         Assert.Equal(0, (await student.GetFromJsonAsync<Statistics>("/api/statistics"))!.Percentage);
@@ -162,7 +214,7 @@ public sealed class ApiTests : IAsyncLifetime
     public async Task ExpiredTokenCannotReadLessons()
     {
         using var expired = factory.CreateClient();
-        expired.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", factory.ExpiredToken());
+        expired.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.ExpiredToken());
         Assert.Equal(HttpStatusCode.Unauthorized, (await expired.GetAsync("/api/lessons")).StatusCode);
     }
 

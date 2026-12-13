@@ -26,13 +26,16 @@
             <option value="unmarked">Не отмечено</option><option value="present">Был</option><option value="absent">Не был</option>
           </select></td>
           @if (auth.editor()) {
-          <td class="actions">
-            @if (deleteId() === lesson.id) {
-              <span>Удалить?</span><button class="link" [disabled]="pendingId() !== null" (click)="remove(lesson.id)">Да</button><button class="link" (click)="deleteId.set(null)">Отмена</button>
-            } @else {
-              <a [routerLink]="['/lessons', lesson.id, 'edit']">Изменить</a><button class="link" (click)="deleteId.set(lesson.id)">Удалить</button>
-            }
-          </td>
+            <td class="actions">
+              @if (deleteId() === lesson.id) {
+                <span>Удалить?</span>
+                <button class="link" [disabled]="pendingId() !== null" (click)="remove(lesson.id)">Да</button>
+                <button class="link" (click)="deleteId.set(null)">Отмена</button>
+              } @else {
+                <a [routerLink]="['/lessons', lesson.id, 'edit']">Изменить</a>
+                <button class="link" (click)="deleteId.set(lesson.id)">Удалить</button>
+              }
+            </td>
           }
         </tr>
       } @empty {

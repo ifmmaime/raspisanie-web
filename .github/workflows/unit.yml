@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - run: dotnet test Raspisanie.slnx --configuration Release --filter "Category!=PostgreSQL" --logger "console;verbosity=normal"
+      - run: dotnet test Raspisanie.slnx --configuration Release --filter "Category!=PostgreSQL" --logger "console;verbosity=normal" -- RunConfiguration.TreatNoTestsAsError=true
 
   client-unit:
     name: Angular · сессия и права

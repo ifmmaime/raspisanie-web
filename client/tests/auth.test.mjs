@@ -2,19 +2,22 @@ import '@angular/compiler';
 import { createEnvironmentInjector, runInInjectionContext } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpRequest, HttpResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { firstValueFrom, of, throwError } from 'rxjs';
+import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AuthService, authInterceptor, editorOnly, signedIn } from '../dist/auth-tests/auth.service.js';
 
 function setup(role = 'student') {
   const navigations = [];
-  const session = { token: 'test-token', login: role, role };
-  const http = { post: (url, body) => {
-    assert.equal(url, '/api/auth/login');
-    assert.deepEqual(body, { login: role, password: 'test-password' });
-    return of(session);
-  }};
+  let loginCount = 0;
+  const http = {
+    post(url, body) {
+      assert.equal(url, '/api/auth/login');
+      assert.deepEqual(body, { login: role, password: 'test-password' });
+      loginCount++;
+      return of({ token: 'token-' + loginCount, login: role, role });
+    }
+  };
   const router = {
     navigate: (...args) => { navigations.push(args); return Promise.resolve(true); },
     createUrlTree: ([path]) => path
@@ -41,7 +44,7 @@ test('Вход добавляет Bearer к своему API, выход очи�
   t.after(app.destroy);
   assert.equal(await app.header('/api/lessons'), null);
   await app.auth.login('student', 'test-password');
-  assert.equal(await app.header('/api/lessons'), 'Bearer test-token');
+  assert.equal(await app.header('/api/lessons'), 'Bearer token-1');
   assert.equal(await app.header('https://example.org/api/lessons'), null);
   assert.equal(await app.header('/api/auth/login'), null);
   app.auth.logout();
@@ -71,4 +74,20 @@ test('403 сохраняет сеанс, 401 запрашивает повтор
     assert.equal(app.auth.session() === null, status === 401);
   }
   assert.deepEqual(app.navigations, [[['/login'], { queryParams: { expired: 1 } }]]);
+});
+
+test('Запоздалый 401 от предыдущего входа сохраняет новую сессию', async t => {
+  const app = setup();
+  t.after(app.destroy);
+  await app.auth.login('student', 'test-password');
+  const response = new Subject();
+  const request = new HttpRequest('GET', '/api/lessons');
+  const pending = firstValueFrom(app.within(() => authInterceptor(request, () => response)));
+
+  app.auth.logout();
+  await app.auth.login('student', 'test-password');
+  response.error(new HttpErrorResponse({ status: 401 }));
+  await assert.rejects(pending, error => error.status === 401);
+  assert.equal(await app.header('/api/lessons'), 'Bearer token-2');
+  assert.deepEqual(app.navigations, []);
 });

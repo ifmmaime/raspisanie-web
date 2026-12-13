@@ -4,13 +4,11 @@ namespace Raspisanie.Api.Application;
 
 public sealed class LessonService(ILessonRepository repository, IAttendanceRepository attendanceRepository, ScheduleParser parser)
 {
-    private readonly ILessonRepository repository = repository ?? throw new ArgumentNullException(nameof(repository));
-    private readonly ScheduleParser parser = parser ?? throw new ArgumentNullException(nameof(parser));
-
     public Page<LessonDto> List(DateOnly? date, string? search, string? attendance, int page, int pageSize)
     {
         if (page < 1 || pageSize is < 1 or > 100) throw new ArgumentException("Неверные параметры страницы.");
         if (date == default(DateOnly)) throw new ArgumentException("Неверная дата.");
+        if (search?.Contains('\0') == true) throw new ArgumentException("Недопустимый символ в поиске.");
         if (search?.Length > 100) throw new ArgumentException("Поиск: не больше 100 символов.");
         if (attendance is not (null or "" or "present" or "absent" or "unmarked")) throw new ArgumentException("Неверная отметка посещения.");
         var items = repository.List(date, search?.Trim(), attendance, page, pageSize, out var total);

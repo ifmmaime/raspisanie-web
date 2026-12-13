@@ -29,15 +29,21 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
         options.MapInboundClaims = false;
         options.TokenValidationParameters = new TokenValidationParameters
         {
-            ValidIssuer = JwtSettings.Issuer, ValidAudience = JwtSettings.Audience,
-            IssuerSigningKey = jwt.Key, ValidateIssuerSigningKey = true,
-            ValidateIssuer = true, ValidateAudience = true, ValidateLifetime = true,
-            ValidAlgorithms = [SecurityAlgorithms.HmacSha256], RoleClaimType = "role",
+            ValidIssuer = JwtSettings.Issuer,
+            ValidAudience = JwtSettings.Audience,
+            IssuerSigningKey = jwt.Key,
+            ValidateIssuerSigningKey = true,
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+            RoleClaimType = "role",
             ClockSkew = TimeSpan.Zero
         };
     });
 builder.Services.AddAuthorization(options =>
 {
+    // Новый маршрут по умолчанию требует входа. У метода входа есть AllowAnonymous.
     options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
     options.AddPolicy("EditSchedule", policy => policy.RequireRole("editor"));
 });

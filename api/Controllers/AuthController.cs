@@ -8,7 +8,9 @@ using Raspisanie.Api.Infrastructure;
 
 namespace Raspisanie.Api.Controllers;
 
-public sealed record LoginRequest([Required, MaxLength(80)] string Login, [Required, MaxLength(1024)] string Password);
+public sealed record LoginRequest(
+    [Required, MaxLength(80)] string Login,
+    [Required, MaxLength(AccountSetup.MaxPasswordLength)] string Password);
 
 [ApiController]
 [Route("api/auth")]
@@ -17,7 +19,10 @@ public sealed class AuthController(ScheduleDbContext db, JwtSettings jwt) : Cont
     [HttpPost("login"), AllowAnonymous]
     public IActionResult Login(LoginRequest request)
     {
-        var account = db.Users.AsNoTracking().SingleOrDefault(x => x.Login == request.Login.Trim());
+        var login = request.Login.Trim();
+        if (login.Contains('\0')) return BadRequest();
+
+        var account = db.Users.AsNoTracking().SingleOrDefault(user => user.Login == login);
         if (account is null || new PasswordHasher<string>().VerifyHashedPassword(
             account.Login, account.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
             return Unauthorized(new ProblemDetails { Title = "Неверный логин или пароль.", Status = 401 });

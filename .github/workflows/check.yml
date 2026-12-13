@@ -67,4 +67,4 @@ jobs:
           export LabAccounts__EditorPassword="$(openssl rand -hex 24)"
           dotnet run --no-build --configuration Release --project api -- --init-accounts
       - name: HTTP-сценарии на отдельных схемах PostgreSQL
-        run: dotnet test Raspisanie.slnx --configuration Release --no-build --filter "Category=PostgreSQL" --logger "console;verbosity=normal"
+        run: dotnet test Raspisanie.slnx --configuration Release --no-build --filter "Category=PostgreSQL" --logger "console;verbosity=normal" -- RunConfiguration.TreatNoTestsAsError=true

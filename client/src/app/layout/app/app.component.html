@@ -2,13 +2,13 @@
   <div class="header-content">
     <a class="brand" routerLink="/lessons">Расписание</a>
     @if (auth.session(); as session) {
-    <nav aria-label="Разделы">
-      <a routerLink="/lessons" routerLinkActive="active">Занятия</a>
-      <a routerLink="/statistics" routerLinkActive="active">Статистика</a>
-      @if (auth.editor()) { <a routerLink="/import" routerLinkActive="active">Импорт</a> }
-    </nav>
-    <span>{{ session.role === 'editor' ? 'Редактор' : 'Студент' }} · {{ session.login }}</span>
-    <button type="button" (click)="logout()">Выйти</button>
+      <nav aria-label="Разделы">
+        <a routerLink="/lessons" routerLinkActive="active">Занятия</a>
+        <a routerLink="/statistics" routerLinkActive="active">Статистика</a>
+        @if (auth.editor()) { <a routerLink="/import" routerLinkActive="active">Импорт</a> }
+      </nav>
+      <span>{{ session.role === 'editor' ? 'Редактор' : 'Студент' }} · {{ session.login }}</span>
+      <button type="button" (click)="logout()">Выйти</button>
     }
   </div>
 </header>
