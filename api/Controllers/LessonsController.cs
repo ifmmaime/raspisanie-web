@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Raspisanie.Api.Application;
 
@@ -17,6 +18,7 @@ public sealed class LessonsController(LessonService service) : ControllerBase
     [HttpGet("{id:int}")]
     public ActionResult<LessonDto> Get(int id) => Ok(service.Get(id));
 
+    [Authorize(Policy = "EditSchedule")]
     [HttpPost]
     public ActionResult<LessonDto> Create(LessonRequest request)
     {
@@ -24,6 +26,7 @@ public sealed class LessonsController(LessonService service) : ControllerBase
         return CreatedAtAction(nameof(Get), new { id = lesson.Id }, lesson);
     }
 
+    [Authorize(Policy = "EditSchedule")]
     [HttpPut("{id:int}")]
     public IActionResult Update(int id, LessonRequest request)
     {
@@ -38,6 +41,7 @@ public sealed class LessonsController(LessonService service) : ControllerBase
         return NoContent();
     }
 
+    [Authorize(Policy = "EditSchedule")]
     [HttpDelete("{id:int}")]
     public IActionResult Delete(int id)
     {
@@ -45,6 +49,7 @@ public sealed class LessonsController(LessonService service) : ControllerBase
         return NoContent();
     }
 
+    [Authorize(Policy = "EditSchedule")]
     [HttpPost("import")]
     public ActionResult<object> Import(ImportRequest request) => Ok(new { Count = service.Import(request.Html) });
 }

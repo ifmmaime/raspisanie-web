@@ -1,9 +1,10 @@
+using Raspisanie.Api.Auth;
 using Microsoft.EntityFrameworkCore;
 using Raspisanie.Api.Domain;
 
 namespace Raspisanie.Api.Infrastructure;
 
-public sealed class EfLessonRepository(ScheduleDbContext db) : ILessonRepository
+public sealed class EfLessonRepository(ScheduleDbContext db, CurrentUser user) : ILessonRepository
 {
     private sealed class Entry
     {
@@ -14,10 +15,10 @@ public sealed class EfLessonRepository(ScheduleDbContext db) : ILessonRepository
             Details.EndTime, Details.Subject, Details.Teacher, Details.Room), Mark);
     }
 
-    // LEFT JOIN оставляет в расписании занятия без отметки.
+    // Фильтруем отметки до LEFT JOIN, чтобы видеть и занятия, отмеченные только другими людьми.
     private IQueryable<Entry> Entries =>
         from lesson in db.Details
-        join mark in db.Attendance on lesson.Id equals mark.LessonId into marks
+        join mark in db.Attendance.Where(m => m.UserId == user.Id) on lesson.Id equals mark.LessonId into marks
         from mark in marks.DefaultIfEmpty()
         select new Entry { Details = lesson, Mark = (bool?)mark.IsPresent };
 

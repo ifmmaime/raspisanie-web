@@ -1,20 +1,20 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
-using Raspisanie.Api.Domain;
 using Raspisanie.Api.Application;
+using Raspisanie.Api.Auth;
 
 namespace Raspisanie.Tests;
 
 [Trait("Category", "PostgreSQL")]
-public sealed class ApiTests : IDisposable
+public sealed class ApiTests : IAsyncLifetime
 {
     private readonly ScheduleFactory factory = new();
-    private readonly HttpClient client;
+    private HttpClient client = null!;
 
-    public ApiTests() => client = factory.CreateClient();
+    public async Task InitializeAsync() => client = await factory.Login("editor");
 
     private static object Details(string subject = "Физика") => new
     {
@@ -121,51 +121,107 @@ public sealed class ApiTests : IDisposable
     }
 
     [Fact]
-    public void UnmarkedLessonsDoNotReducePercentage()
+    public async Task AttendancePercentageIgnoresUnmarkedAndEmptySchedules()
     {
-        using var scope = factory.Services.CreateScope();
-        var repository = scope.ServiceProvider.GetRequiredService<ILessonRepository>();
-        var service = scope.ServiceProvider.GetRequiredService<LessonService>();
-        var stats = service.Statistics();
-        Assert.Equal(50, stats.Percentage);
-        Assert.Equal(2, stats.Unmarked);
-        foreach (var lesson in repository.GetAll()) service.Mark(lesson.Id, null);
-        Assert.Equal(0, service.Statistics().Percentage);
+        await client.PatchAsJsonAsync("/api/lessons/3/attendance", new { isAttended = true });
+        var stats = (await client.GetFromJsonAsync<Statistics>("/api/statistics"))!;
+        Assert.Equal(66.7, stats.Percentage);
+        Assert.Equal(1, stats.Unmarked);
+        for (var id = 1; id <= 4; id++)
+            (await client.DeleteAsync($"/api/lessons/{id}")).EnsureSuccessStatusCode();
+        stats = (await client.GetFromJsonAsync<Statistics>("/api/statistics"))!;
+        Assert.Equal(0, stats.Percentage);
+        Assert.Empty(stats.Subjects);
     }
 
     [Fact]
-    public void EmptyStatisticsDoNotDivideByZero()
+    public async Task LargePageDoesNotOverflow()
     {
-        using var scope = factory.Services.CreateScope();
-        var repository = scope.ServiceProvider.GetRequiredService<ILessonRepository>();
-        var service = scope.ServiceProvider.GetRequiredService<LessonService>();
-        foreach (var lesson in repository.GetAll()) service.Delete(lesson.Id);
-        Assert.Equal(0, service.Statistics().Percentage);
-        Assert.Empty(service.Statistics().Subjects);
+        var result = await client.GetFromJsonAsync<JsonElement>("/api/lessons?page=2147483647&pageSize=100");
+        Assert.Equal(0, result.GetProperty("items").GetArrayLength());
     }
 
     [Fact]
-    public void LargePageDoesNotOverflow()
+    public async Task InvalidImportDoesNotAddAnyLessons()
     {
-        using var scope = factory.Services.CreateScope();
-        var service = scope.ServiceProvider.GetRequiredService<LessonService>();
-        Assert.Empty(service.List(null, null, null, int.MaxValue, 100).Items);
+        var html = LessonTests.Html("Верный предмет") + LessonTests.Html("");
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/lessons/import", new { html })).StatusCode);
+        Assert.Equal(4, (await client.GetFromJsonAsync<Statistics>("/api/statistics"))!.Total);
     }
 
     [Fact]
-    public void InvalidImportDoesNotAddAnyLessons()
+    public async Task LoginRejectsInvalidText()
     {
-        using var scope = factory.Services.CreateScope();
-        var repository = scope.ServiceProvider.GetRequiredService<ILessonRepository>();
-        var service = scope.ServiceProvider.GetRequiredService<LessonService>();
-        var before = repository.GetAll().Count;
-        Assert.Throws<ArgumentException>(() => service.Import(LessonTests.Html("Верный предмет") + LessonTests.Html("")));
-        Assert.Equal(before, repository.GetAll().Count);
+        using var guest = factory.CreateClient();
+        var body = new { login = "student\0", password = Guid.NewGuid().ToString("N") };
+        var response = await guest.PostAsJsonAsync("/api/auth/login", body);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    public void Dispose()
+    [Fact]
+    public void SetupRejectsPasswordsThatCannotBeEntered()
+    {
+        var valid = Guid.NewGuid().ToString("N");
+        foreach (var invalid in new[] { new string(' ', 12), new string('a', 1025) })
+        {
+            Assert.Throws<ArgumentException>(() =>
+                AccountSetup.Apply(factory.ConnectionString, invalid, valid, "editor"));
+        }
+    }
+
+    [Fact]
+    public async Task OnlyEditorCanImport()
+    {
+        var body = new { html = LessonTests.Html("Математика") };
+        using var guest = factory.CreateClient();
+        using var student = await factory.Login("student");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await guest.GetAsync("/api/lessons")).StatusCode);
+        var wrongPassword = new { login = "editor", password = Guid.NewGuid().ToString("N") };
+        var login = await guest.PostAsJsonAsync("/api/auth/login", wrongPassword);
+        Assert.Equal(HttpStatusCode.Unauthorized, login.StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await guest.PostAsJsonAsync("/api/lessons/import", body)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.PostAsJsonAsync("/api/lessons/import", body)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.PostAsJsonAsync("/api/lessons", Details())).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.PutAsJsonAsync("/api/lessons/1", Details())).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await student.DeleteAsync("/api/lessons/1")).StatusCode);
+        Assert.Equal(4, (await student.GetFromJsonAsync<Statistics>("/api/statistics"))!.Total);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/lessons/import", body)).StatusCode);
+    }
+
+    [Fact]
+    public async Task MigratedAndNewMarksStayWithTheirOwner()
+    {
+        using var student = await factory.Login("student");
+        const string lesson = "/api/lessons/1";
+        var before = await student.GetFromJsonAsync<LessonDto>(lesson);
+        Assert.Null(before!.IsAttended);
+
+        var mark = await student.PatchAsJsonAsync(lesson + "/attendance", new { isAttended = false });
+        mark.EnsureSuccessStatusCode();
+        var studentLesson = await student.GetFromJsonAsync<LessonDto>(lesson);
+        var editorLesson = await client.GetFromJsonAsync<LessonDto>(lesson);
+        Assert.False(studentLesson!.IsAttended);
+        Assert.True(editorLesson!.IsAttended);
+
+        var filtered = await student.GetFromJsonAsync<JsonElement>("/api/lessons?attendance=absent");
+        Assert.Equal(1, filtered.GetProperty("total").GetInt32());
+        Assert.Equal(0, (await student.GetFromJsonAsync<Statistics>("/api/statistics"))!.Percentage);
+        Assert.Equal(50, (await client.GetFromJsonAsync<Statistics>("/api/statistics"))!.Percentage);
+    }
+
+    [Fact]
+    public async Task ExpiredTokenCannotReadLessons()
+    {
+        using var expired = factory.CreateClient();
+        expired.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", factory.ExpiredToken());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await expired.GetAsync("/api/lessons")).StatusCode);
+    }
+
+    public Task DisposeAsync()
     {
         client.Dispose();
         factory.Dispose();
+        return Task.CompletedTask;
     }
 }

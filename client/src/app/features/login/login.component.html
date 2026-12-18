@@ -1,0 +1,8 @@
+<h1>Вход в расписание</h1>
+@if (expired) { <p role="status">Срок входа истёк. Войдите снова.</p> }
+<form (ngSubmit)="submit()" #form="ngForm">
+  <label>Логин<input name="login" [(ngModel)]="login" autocomplete="username" required maxlength="80"></label>
+  <label>Пароль<input type="password" name="password" [(ngModel)]="password" autocomplete="current-password" required maxlength="1024"></label>
+  @if (error()) { <p class="message error" role="alert">{{ error() }}</p> }
+  <button class="primary" [disabled]="form.invalid || busy()">{{ busy() ? 'Вход…' : 'Войти' }}</button>
+</form>

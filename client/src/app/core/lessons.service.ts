@@ -47,6 +47,7 @@ export class LessonsService {
     try { return await promise; }
     catch (error) {
       if (error instanceof HttpErrorResponse) {
+        if (error.status === 403) throw new Error('Недостаточно прав для этого действия.');
         if (error.status === 0 || error.status === 502 || error.status === 504) throw new Error('API недоступен. Проверьте, что сервер запущен на порту 5080.');
         throw new Error(error.error?.title ?? 'Не удалось выполнить запрос. Повторите попытку.');
       }
