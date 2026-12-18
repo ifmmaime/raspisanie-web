@@ -11,3 +11,13 @@ coverage/
 *.user
 *.log
 .tools/
+
+# Локальные настройки подключения и ключи
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+appsettings.Development.json
+*.pfx
+*.key
+.pgpass

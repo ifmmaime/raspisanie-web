@@ -5,22 +5,24 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: local_ci_only
-          POSTGRES_DB: schedule_test
-        ports: ['5432:5432']
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      SCHEDULE_TEST_DB: Host=localhost;Database=schedule_test;Username=postgres;Password=local_ci_only
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet test Raspisanie.slnx
+      - name: Запустить PostgreSQL с одноразовым паролем
+        id: postgres
+        run: bash .github/scripts/start-postgres.sh
+      - name: Проверить API на PostgreSQL
+        env:
+          PGPASSWORD: ${{ steps.postgres.outputs.password }}
+          SCHEDULE_TEST_DB: Host=127.0.0.1;Database=schedule_test;Username=postgres
+        run: dotnet test Raspisanie.slnx
+      - name: Остановить PostgreSQL
+        if: always() && steps.postgres.outcome != 'skipped'
+        run: docker stop schedule-postgres
       - uses: pnpm/action-setup@v4
         with:
           version: 11.25.0
