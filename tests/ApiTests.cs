@@ -153,7 +153,7 @@ public sealed class ApiTests : IAsyncLifetime
     public async Task LoginRejectsInvalidText()
     {
         using var guest = factory.CreateClient();
-        var body = new { login = "student\0", password = "invalid" };
+        var body = new { login = "student\0", password = Guid.NewGuid().ToString("N") };
         var response = await guest.PostAsJsonAsync("/api/auth/login", body);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -176,7 +176,7 @@ public sealed class ApiTests : IAsyncLifetime
         using var guest = factory.CreateClient();
         using var student = await factory.Login("student");
         Assert.Equal(HttpStatusCode.Unauthorized, (await guest.GetAsync("/api/lessons")).StatusCode);
-        var wrongPassword = new { login = "editor", password = "wrong" };
+        var wrongPassword = new { login = "editor", password = Guid.NewGuid().ToString("N") };
         var login = await guest.PostAsJsonAsync("/api/auth/login", wrongPassword);
         Assert.Equal(HttpStatusCode.Unauthorized, login.StatusCode);
 

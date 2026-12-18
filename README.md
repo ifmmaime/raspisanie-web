@@ -118,7 +118,10 @@ psql -U postgres -d schedule -v ON_ERROR_STOP=1 -f db/03_demo.sql
 ```
 
 Для запуска задайте переменную окружения `ConnectionStrings__Schedule` со строкой подключения
-вида `Host=localhost;Database=schedule;Username=postgres;Password=<локальный пароль>`.
+вида `Host=localhost;Database=schedule;Username=postgres`.
+Пароль для локального подключения передайте через переменную окружения `PGPASSWORD`.
+В CI [скрипт запуска PostgreSQL](.github/scripts/start-postgres.sh) генерирует случайный пароль для каждого запуска,
+маскирует его в журнале и открывает порт только на 127.0.0.1.
 Запустите API и Angular командами из раздела лабы 3. Для `dotnet test Raspisanie.slnx`
 задайте `SCHEDULE_TEST_DB` со строкой подключения к отдельной PostgreSQL, где разрешено создавать схемы.
 Тесты применяют скрипты в своей схеме и удаляют её после проверки.
