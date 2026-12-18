@@ -18,6 +18,8 @@ jobs:
         working-directory: client
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 11.25.0
@@ -32,26 +34,21 @@ jobs:
   api-postgres:
     name: API · PostgreSQL и права
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: local_ci_only
-          POSTGRES_DB: schedule_test
-        ports: ['5432:5432']
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      SCHEDULE_TEST_DB: Host=localhost;Database=schedule_test;Username=postgres;Password=local_ci_only
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Запустить PostgreSQL с одноразовым паролем
+        id: postgres
+        run: bash .github/scripts/start-postgres.sh
       - name: Проверить скрипты развёртывания на пустой БД
         env:
-          PGHOST: localhost
+          PGHOST: 127.0.0.1
           PGUSER: postgres
-          PGPASSWORD: local_ci_only
+          PGPASSWORD: ${{ steps.postgres.outputs.password }}
         run: |
           psql -d postgres -v ON_ERROR_STOP=1 -f db/01_database.sql
           psql -d schedule -v ON_ERROR_STOP=1 -f db/02_schema.sql
@@ -60,11 +57,21 @@ jobs:
         run: dotnet build Raspisanie.slnx --configuration Release
       - name: Перенести личный журнал
         env:
-          ConnectionStrings__Schedule: Host=localhost;Database=schedule;Username=postgres;Password=local_ci_only
+          PGPASSWORD: ${{ steps.postgres.outputs.password }}
+          ConnectionStrings__Schedule: Host=127.0.0.1;Database=schedule;Username=postgres
           LabAccounts__Owner: student
         run: |
-          export LabAccounts__StudentPassword="$(openssl rand -hex 24)"
-          export LabAccounts__EditorPassword="$(openssl rand -hex 24)"
+          LabAccounts__StudentPassword=$(openssl rand -hex 24)
+          LabAccounts__EditorPassword=$(openssl rand -hex 24)
+          echo "::add-mask::$LabAccounts__StudentPassword"
+          echo "::add-mask::$LabAccounts__EditorPassword"
+          export LabAccounts__StudentPassword LabAccounts__EditorPassword
           dotnet run --no-build --configuration Release --project api -- --init-accounts
       - name: HTTP-сценарии на отдельных схемах PostgreSQL
+        env:
+          PGPASSWORD: ${{ steps.postgres.outputs.password }}
+          SCHEDULE_TEST_DB: Host=127.0.0.1;Database=schedule_test;Username=postgres
         run: dotnet test Raspisanie.slnx --configuration Release --no-build --filter "Category=PostgreSQL" --logger "console;verbosity=normal" -- RunConfiguration.TreatNoTestsAsError=true
+      - name: Остановить PostgreSQL
+        if: always() && steps.postgres.outcome != 'skipped'
+        run: docker stop schedule-postgres

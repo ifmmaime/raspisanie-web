@@ -5,17 +5,17 @@ import { Router } from '@angular/router';
 import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
 import { AuthService, authInterceptor, editorOnly, signedIn } from '../dist/auth-tests/auth.service.js';
 
 function setup(role = 'student') {
   const navigations = [];
-  let loginCount = 0;
+  const password = randomUUID();
   const http = {
     post(url, body) {
       assert.equal(url, '/api/auth/login');
-      assert.deepEqual(body, { login: role, password: 'test-password' });
-      loginCount++;
-      return of({ token: 'token-' + loginCount, login: role, role });
+      assert.deepEqual(body, { login: role, password });
+      return of({ token: randomUUID(), login: role, role });
     }
   };
   const router = {
@@ -36,15 +36,16 @@ function setup(role = 'student') {
     })));
     return authorization;
   }
-  return { auth, within, header, navigations, destroy: () => injector.destroy() };
+  const login = () => auth.login(role, password);
+  return { auth, login, within, header, navigations, destroy: () => injector.destroy() };
 }
 
 test('Вход добавляет Bearer к своему API, выход очищает сессию', async t => {
   const app = setup();
   t.after(app.destroy);
   assert.equal(await app.header('/api/lessons'), null);
-  await app.auth.login('student', 'test-password');
-  assert.equal(await app.header('/api/lessons'), 'Bearer token-1');
+  await app.login();
+  assert.equal(await app.header('/api/lessons'), 'Bearer ' + app.auth.session().token);
   assert.equal(await app.header('https://example.org/api/lessons'), null);
   assert.equal(await app.header('/api/auth/login'), null);
   app.auth.logout();
@@ -56,7 +57,7 @@ test('Маршруты различают гостя, студента и ред
     const app = setup(role);
     t.after(app.destroy);
     assert.equal(app.within(signedIn), '/login');
-    await app.auth.login(role, 'test-password');
+    await app.login();
     assert.equal(app.within(signedIn), true);
     assert.equal(app.within(editorOnly), role === 'editor' ? true : '/lessons');
   }
@@ -65,7 +66,7 @@ test('Маршруты различают гостя, студента и ред
 test('403 сохраняет сеанс, 401 запрашивает повторный вход', async t => {
   const app = setup();
   t.after(app.destroy);
-  await app.auth.login('student', 'test-password');
+  await app.login();
   for (const status of [403, 401]) {
     const error = new HttpErrorResponse({ status });
     const call = app.within(() => authInterceptor(new HttpRequest('GET', '/api/lessons'),
@@ -79,15 +80,16 @@ test('403 сохраняет сеанс, 401 запрашивает повтор
 test('Запоздалый 401 от предыдущего входа сохраняет новую сессию', async t => {
   const app = setup();
   t.after(app.destroy);
-  await app.auth.login('student', 'test-password');
+  await app.login();
   const response = new Subject();
   const request = new HttpRequest('GET', '/api/lessons');
   const pending = firstValueFrom(app.within(() => authInterceptor(request, () => response)));
 
   app.auth.logout();
-  await app.auth.login('student', 'test-password');
+  await app.login();
+  const newToken = app.auth.session().token;
   response.error(new HttpErrorResponse({ status: 401 }));
   await assert.rejects(pending, error => error.status === 401);
-  assert.equal(await app.header('/api/lessons'), 'Bearer token-2');
+  assert.equal(await app.header('/api/lessons'), 'Bearer ' + newToken);
   assert.deepEqual(app.navigations, []);
 });
