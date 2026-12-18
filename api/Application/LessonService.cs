@@ -2,29 +2,17 @@ using Raspisanie.Api.Domain;
 
 namespace Raspisanie.Api.Application;
 
-public sealed class LessonService(ILessonRepository repository, ScheduleParser parser)
+public sealed class LessonService(ILessonRepository repository, IAttendanceRepository attendanceRepository, ScheduleParser parser)
 {
-    private readonly ILessonRepository repository = repository ?? throw new ArgumentNullException(nameof(repository));
-    private readonly ScheduleParser parser = parser ?? throw new ArgumentNullException(nameof(parser));
-
     public Page<LessonDto> List(DateOnly? date, string? search, string? attendance, int page, int pageSize)
     {
         if (page < 1 || pageSize is < 1 or > 100) throw new ArgumentException("Неверные параметры страницы.");
         if (date == default(DateOnly)) throw new ArgumentException("Неверная дата.");
+        if (search?.Contains('\0') == true) throw new ArgumentException("Недопустимый символ в поиске.");
         if (search?.Length > 100) throw new ArgumentException("Поиск: не больше 100 символов.");
         if (attendance is not (null or "" or "present" or "absent" or "unmarked")) throw new ArgumentException("Неверная отметка посещения.");
-        var items = repository.GetAll().Where(l => (date is null || l.Details.Date == date)
-            && l.Details.Subject.Contains(search?.Trim() ?? "", StringComparison.OrdinalIgnoreCase)
-            && (string.IsNullOrEmpty(attendance) || attendance switch
-            {
-                "present" => l.IsAttended == true,
-                "absent" => l.IsAttended == false,
-                _ => l.IsAttended is null
-            })).OrderBy(l => l.Details.Date).ThenBy(l => l.Details.StartTime).ThenBy(l => l.Id).ToArray();
-        // long защищает смещение от переполнения при большом номере страницы.
-        var offset = (long)(page - 1) * pageSize;
-        var slice = offset >= items.Length ? [] : items.Skip((int)offset).Take(pageSize).Select(LessonDto.From).ToArray();
-        return new(slice, items.Length, page, pageSize);
+        var items = repository.List(date, search?.Trim(), attendance, page, pageSize, out var total);
+        return new(items.Select(LessonDto.From).ToArray(), total, page, pageSize);
     }
 
     public LessonDto Get(int id) => LessonDto.From(Find(id));
@@ -39,13 +27,13 @@ public sealed class LessonService(ILessonRepository repository, ScheduleParser p
     {
         CheckId(id);
         ArgumentNullException.ThrowIfNull(details);
-        if (!repository.Update(id, l => l.ChangeDetails(details))) throw NotFound();
+        if (!repository.Update(id, details)) throw NotFound();
     }
 
     public void Mark(int id, bool? isAttended)
     {
         CheckId(id);
-        if (!repository.Update(id, l => l.Mark(isAttended))) throw NotFound();
+        if (!attendanceRepository.Mark(id, isAttended)) throw NotFound();
     }
 
     public void Delete(int id)

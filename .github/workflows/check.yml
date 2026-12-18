@@ -7,10 +7,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet test Raspisanie.slnx
+      - name: Запустить PostgreSQL с одноразовым паролем
+        id: postgres
+        run: bash .github/scripts/start-postgres.sh
+      - name: Проверить API на PostgreSQL
+        env:
+          PGPASSWORD: ${{ steps.postgres.outputs.password }}
+          SCHEDULE_TEST_DB: Host=127.0.0.1;Database=schedule_test;Username=postgres
+        run: dotnet test Raspisanie.slnx
+      - name: Остановить PostgreSQL
+        if: always() && steps.postgres.outcome != 'skipped'
+        run: docker stop schedule-postgres
       - uses: pnpm/action-setup@v4
         with:
           version: 11.25.0

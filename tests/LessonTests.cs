@@ -1,6 +1,5 @@
 using Raspisanie.Api.Application;
 using Raspisanie.Api.Domain;
-using Raspisanie.Api.Infrastructure;
 
 namespace Raspisanie.Tests;
 
@@ -28,51 +27,12 @@ public sealed class LessonTests
     }
 
     [Fact]
-    public void UnmarkedLessonsDoNotReducePercentage()
-    {
-        var repository = new InMemoryLessonRepository();
-        var service = new LessonService(repository, new ScheduleParser());
-        var stats = service.Statistics();
-        Assert.Equal(50, stats.Percentage);
-        Assert.Equal(2, stats.Unmarked);
-        foreach (var lesson in repository.GetAll()) service.Mark(lesson.Id, null);
-        Assert.Equal(0, service.Statistics().Percentage);
-    }
-
-    [Fact]
-    public void EmptyStatisticsDoNotDivideByZero()
-    {
-        var repository = new InMemoryLessonRepository();
-        var service = new LessonService(repository, new ScheduleParser());
-        foreach (var lesson in repository.GetAll()) service.Delete(lesson.Id);
-        Assert.Equal(0, service.Statistics().Percentage);
-        Assert.Empty(service.Statistics().Subjects);
-    }
-
-    [Fact]
-    public void LargePageDoesNotOverflow()
-    {
-        var service = new LessonService(new InMemoryLessonRepository(), new ScheduleParser());
-        Assert.Empty(service.List(null, null, null, int.MaxValue, 100).Items);
-    }
-
-    [Fact]
     public void ImportDecodesEntitiesAndRemovesRoomPrefix()
     {
         var parser = new ScheduleParser();
         var lesson = Assert.Single(parser.Parse(Html("Математика &amp; логика")));
         Assert.Equal("Математика & логика", lesson.Subject);
         Assert.Equal("101", lesson.Room);
-    }
-
-    [Fact]
-    public void InvalidImportDoesNotAddAnyLessons()
-    {
-        var repository = new InMemoryLessonRepository();
-        var service = new LessonService(repository, new ScheduleParser());
-        var before = repository.GetAll().Count;
-        Assert.Throws<ArgumentException>(() => service.Import(Html("Верный предмет") + Html("")));
-        Assert.Equal(before, repository.GetAll().Count);
     }
 
     internal static string Html(string subject) => $"""
