@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../src/app/core",
+    "outDir": "../dist/auth-tests"
+  },
+  "files": ["../src/app/core/auth.service.ts"]
+}
